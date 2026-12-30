@@ -1516,8 +1516,8 @@ function shareWithAdmin_(folder) {
 function deptUrl_(code) {
   code = String(code || '');
   const low = code.toLowerCase();
-  // الرابط ينكتب باسم المستخدم (مثل ?d=it)، والرمز القديم يبقى يشتغل
-  const e = regAll_().find(x => x.code === code || linkName_(x.user) === low);
+  // الرابط ينكتب باسم المستخدم مال القسم بس (مثل ?d=it)
+  const e = low ? regAll_().find(x => linkName_(x.user) === low) : null;
   if (!e || !e.url) throw new Error('رابط القسم غير صحيح — اطلبي الرابط من الأدمن');
   return e.url;
 }

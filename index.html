@@ -2696,7 +2696,7 @@ function admShow() {
   $('admCard').style.display = on ? '' : 'none';
   if (on) admLoad();
 }
-function deptLink(d) { const n = String(d.user || '').toLowerCase().replace(/[^a-z0-9_-]/g, ''); return PAGES_URL + '?d=' + encodeURIComponent(n || d.code || ''); }
+function deptLink(d) { const n = String(d.user || '').toLowerCase().replace(/[^a-z0-9_-]/g, ''); return n ? PAGES_URL + '?d=' + encodeURIComponent(n) : ''; }
 async function admLoad() {
   try { ADM = await run('admList'); admRender(); }
   catch (e) { $('admList').innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
@@ -2728,6 +2728,7 @@ async function admAct(a, tr) {
   }
   if (a === 'link') {
     const link = deptLink(d);
+    if (!link) return toast('اكتبي اسم المستخدم بالإنكليزي واضغطي «حفظ» أول — الرابط ينكتب بيه', 5000);
     try { await navigator.clipboard.writeText(link); toast('✅ تم نسخ رابط القسم'); }
     catch (e) { showMsg('<h3>📋 رابط القسم</h3><input type="text" value="' + esc(link) + '" readonly dir="ltr" onclick="this.select()"><button class="btn b-gray" data-close style="margin-top:12px">إغلاق</button>'); }
     return;
@@ -2795,7 +2796,7 @@ $('admMe').onclick = () => {
 $('admXls').onclick = async () => {
   if (!ADM.length) return toast('ما أكو أقسام بعد');
   const head = ['القسم', 'الجيميل', 'اسم المستخدم', 'كلمة المرور', 'عدد الكتب', 'رابط القسم'];
-  const rows = ADM.map(d => [d.dept || '', d.email || '', d.user || '', d.pw || '', +d.books || 0, deptLink(d)]);
+  const rows = ADM.map(d => [d.dept || '', d.email || '', d.user || '', d.pw || '', +d.books || 0, deptLink(d) || '—']);
   try {
     await loadScript(WEB + 'cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
     const ws = XLSX.utils.aoa_to_sheet([head].concat(rows));
