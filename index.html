@@ -605,16 +605,14 @@ window.addEventListener('load', function () {
 
 <!-- ===================== الإعدادات ===================== -->
 <section id="pSettings" class="panel">
-  <div class="card c-blue">
-    <h2>🏢 القسم والدخول</h2>
-    <p class="hint2" style="margin-top:0">اسم القسم يطلع بشاشة الدخول وينحفظ ويا كل كتاب. اسم المستخدم وكلمة المرور للدخول للبرنامج من أي حاسبة.</p>
-    <div class="row">
-      <div><label for="stDeptName">اسم القسم</label><input type="text" id="stDeptName"></div>
-      <div><label for="stUser">اسم المستخدم</label><input type="text" id="stUser"></div>
-      <div><label for="stPw">كلمة المرور <small style="font-weight:normal;color:var(--muted)" id="stPwHint">(اتركيها فارغة إذا ما تريدين تغيرينها)</small></label><input type="password" id="stPw" autocomplete="new-password" dir="ltr" style="text-align:left"></div>
-    </div>
-    <div style="margin-top:12px"><button class="btn b-indigo" id="btnDeptName">💾 حفظ</button></div>
+  <div class="card c-purple" id="admCard" style="display:none">
+    <h2>🛡️ الأقسام <small style="font-size:15px;color:var(--muted);font-weight:normal">(واجهة الأدمن فقط)</small>
+      <span style="margin-inline-start:auto;display:flex;gap:8px"><button class="obtn" id="admMe">🔑 حساب الأدمن</button><button class="obtn" id="admXls">⬇️ تنزيل Excel</button></span></h2>
+    <p class="hint2" style="margin-top:0">كل قسم يحفظ كتبه وقاعدة بياناته ومجلد أرشيفه بدرايف الجيميل مالته. اضغطي 👁️ حتى تشوفين كلمة المرور، و«📚» حتى تشوفين كتب القسم.</p>
+    <div id="admList"><div class="empty"><span class="spin"></span> جاري التحميل...</div></div>
+    <div style="margin-top:14px"><button class="btn b-indigo" id="admAdd">＋ إضافة قسم</button></div>
   </div>
+  <div class="card rbox" id="admBooksBox" style="display:none"></div>
   <div class="card c-orange links-card">
     <h2>🔗 ملفات الأرشيف في Google Drive</h2>
     <p class="hint2" style="margin-top:0">لمتابعة الشغل: كل الكتب المؤرشفة وقاعدة بياناتها محفوظة هنا.</p>
@@ -745,7 +743,13 @@ if (window.pdfjsLib) {
  * ٣. وضع المعاينة (بيانات تجريبية): فقط إذا انفتح الملف من الحاسبة مباشرة (file:).
  * ملاحظة: لا نكتب «//» داخل النصوص بهذا الملف (Apps Script يكسرها)، لهذا الرابط مقسّم.
  */
-const WEB_APP_URL = 'https:' + '/' + '/' + 'script.google.com/macros/s/AKfycbzXiolZ6X6SbnzPUqvegqN0Ozqb6bAjP1CTNUZ0VL1NgSNSFyuA9GealWJB70VQ0sAz/exec';
+/* رابط برنامج الأدمن (مشروع github_archive بحساب الأدمن). رابط GitHub بدون ?d= = الأدمن،
+   ومع ?d=رمز = قسم: الصفحة تسأل برنامج الأدمن عن رابط القسم وتشتغل عليه */
+const MASTER_URL = 'https:' + '/' + '/' + 'script.google.com/macros/s/AKfycbzXiolZ6X6SbnzPUqvegqN0Ozqb6bAjP1CTNUZ0VL1NgSNSFyuA9GealWJB70VQ0sAz/exec';
+const PAGES_URL = 'https:' + '/' + '/' + 'israa2682020.github.io/Electronic-Archive/';
+const DEPT_CODE = (function () { try { return (new URLSearchParams(location.search).get('d') || '').replace(/[^\w-]/g, ''); } catch (e) { return ''; } })();
+const SESS_KEY = 'sessTok' + (DEPT_CODE ? '_' + DEPT_CODE : '');
+let WEB_APP_URL = MASTER_URL;
 const IN_GAS = typeof google !== 'undefined' && !!google.script && !!google.script.run;
 const DEMO = !IN_GAS && location.protocol === 'file:';
 const USE_API = !IN_GAS && !DEMO;
@@ -772,10 +776,11 @@ const DEMO_DEPTS = [
   { name: "قسم الاستثمار", total: 0, incoming: 0, outgoing: 0, other: 0 },
   { name: "مكتب المدير العام", total: 0, incoming: 0, outgoing: 0, other: 0 },
   { name: "معاون المدير العام", total: 0, incoming: 0, outgoing: 0, other: 0 }];
+const DEMO_ADM = [{ email: 'itdep674@gmail.com', code: 'a1b2c3', dept: 'قسم تقنية المعلومات', user: 'it', pw: 'it2026', books: 12 }];
 const DEMO_AUTH = { set: false, dept: '', user: '', pw: '' };
 const DEMO_GEM = { on: false, hasKey: false, keyHint: '', model: '' };
 const DEMO_DATA = {
-  getInitData: tok => ({ authSet: DEMO_AUTH.set, deptName: DEMO_AUTH.dept, appUser: DEMO_AUTH.user, session: tok === 'demo' ? { dept: DEMO_AUTH.dept } : null, deptNames: DEMO_DEPTS.map(d => d.name), deptHasPw: DEMO_DEPTS.map(d => d.name), adminSet: true, storage: { used: 3e9, limit: 15e9 }, categories: ['كتب رسمية', 'أوامر إدارية', 'مذكرات داخلية', 'إضبارات العقود', 'أخرى'],
+  getInitData: tok => ({ isAdminApp: true, authSet: DEMO_AUTH.set, deptName: DEMO_AUTH.dept, appUser: DEMO_AUTH.user, session: tok === 'demo' ? { dept: DEMO_AUTH.dept } : null, deptNames: DEMO_DEPTS.map(d => d.name), deptHasPw: DEMO_DEPTS.map(d => d.name), adminSet: true, storage: { used: 3e9, limit: 15e9 }, categories: ['كتب رسمية', 'أوامر إدارية', 'مذكرات داخلية', 'إضبارات العقود', 'أخرى'],
     departments: DEMO_DEPTS.map(d => d.name), dbUrl: '#', folderUrl: '#', demo: true, gemini: DEMO_GEM,
     settings: { scanMode: 'dialog', dpi: 300, color: 'color', adf: true, mergePdf: true, scanFolder: '', scanner: '' } }),
   getDepartmentStats: () => DEMO_DEPTS,
@@ -796,6 +801,8 @@ const DEMO_DATA = {
   getBanner: () => '',
   deleteRecord: () => true,
   saveDeptName: n => n.trim(),
+  admList: () => DEMO_ADM, admSave: (e, d, u, p) => { const x = DEMO_ADM.find(a => a.email === e); Object.assign(x, { dept: d, user: u }); if (p) x.pw = p; return DEMO_ADM; },
+  admAdd: () => { throw new Error('بالمعاينة ما أكدر أربط قسم'); }, admBooks: () => [], admAccount: u => ({ user: u }), deptUrl: () => '',
   getBackupInfo: () => ({ books: 14, attachments: 9, sizeBytes: 23500000, departments: DEMO_DEPTS.length, autoWeekly: false,
     backups: [{ id: 'x', name: 'نسخة احتياطية 2026-12-01 02-00 (أسبوعية تلقائية)', date: '2026/12/01 02:00', url: '#' }] }),
   createBackup: () => ({ name: 'نسخة احتياطية (تجريبية)', url: '#', xlsxUrl: '#' }),
@@ -809,12 +816,12 @@ const DEMO_DATA = {
 };
 function run(fn, ...args) {
   if (DEMO) return new Promise((res, rej) => setTimeout(() => { try { res(DEMO_DATA[fn](...args)); } catch (e) { rej(e); } }, 400));
-  const tok = lsGet('sessTok') || '';
+  const tok = lsGet(SESS_KEY) || '';
   const p = USE_API ? apiFetch(fn, tok, args) : new Promise((res, rej) =>
     google.script.run.withSuccessHandler(res).withFailureHandler(e => rej(e && e.message ? e : new Error(String(e)))).api(fn, tok, args));
   return p.catch(e => {
     // انتهى الدخول (مثلاً الساعة 2 الظهر): نرجع لشاشة الدخول
-    if (/انتهى الدخول/.test(e.message) && S.session && S.init && S.init.authSet && typeof applySession === 'function') { lsSet('sessTok', ''); applySession(null); goHome(); }
+    if (/انتهى الدخول/.test(e.message) && S.session && S.init && S.init.authSet && typeof applySession === 'function') { lsSet(SESS_KEY, ''); applySession(null); goHome(); }
     throw e;
   });
 }
@@ -863,13 +870,16 @@ function checkStorage(st) {
 S.session = null;
 /** أول مرة (ما محفوظ حساب): نطلب اسم القسم واسم المستخدم وكلمة المرور. بعدها: شاشة الدخول */
 function applySession(sess) {
-  // ما محفوظ حساب بعد: البرنامج ينفتح مباشرة، والحساب ينحفظ من الإعدادات
-  if (!sess && S.init && !S.init.authSet) sess = { dept: S.init.deptName || '', token: '' };
-  S.session = sess ? { dept: sess.dept, token: lsGet('sessTok') || sess.token || '', exp: sess.exp || 0 } : null;
-  if (!sess) lsSet('sessTok', '');
+  // برنامج الأدمن أول مرة (ما محفوظ حساب): شاشة إنشاء حساب الأدمن
+  const setup = !sess && S.init && S.init.isAdminApp && !S.init.authSet;
+  $('authTitle').textContent = setup ? '🛡️ إنشاء حساب الأدمن' : '🔐 تسجيل الدخول';
+  $('authBtn').textContent = setup ? '💾 حفظ ودخول' : 'دخول';
+  $('authBox').dataset.setup = setup ? '1' : '';
+  S.session = sess ? { dept: sess.dept, token: lsGet(SESS_KEY) || sess.token || '', exp: sess.exp || 0 } : null;
+  if (!sess) lsSet(SESS_KEY, '');
   $('home').classList.toggle('locked', !sess);
   $('authBox').style.display = sess ? 'none' : '';
-  $('authErr').textContent = '';
+  $('authErr').textContent = !sess && S.init && S.init.noAccount ? 'ℹ️ الأدمن ما حدد حساب لهذا القسم بعد' : '';
   $('sideMenu').style.display = '';
   $('btnLogout').style.display = sess && S.init && S.init.authSet ? '' : 'none';
   const dn = sess ? sess.dept : ((S.init && S.init.deptName) || '');
@@ -881,8 +891,9 @@ $('authBtn').onclick = async () => {
   if (!pw) return $('auPw').focus();
   $('authBtn').disabled = true; $('authErr').textContent = '';
   try {
-    const r = await run('appLogin', u, pw);
-    lsSet('sessTok', r.token); S.init.deptName = r.dept; S.init.appUser = r.user;
+    const r = $('authBox').dataset.setup ? await run('setupAccount', 'الأدمن', u, pw) : await run('appLogin', u, pw);
+    if (r.token && !r.exp) { S.init.authSet = true; r.exp = 0; }
+    lsSet(SESS_KEY, r.token); S.init.deptName = r.dept; S.init.appUser = r.user;
     $('auPw').value = ''; applySession({ dept: r.dept, token: r.token, exp: r.exp });
     refreshInit();
   } catch (e) { $('authErr').textContent = '⚠️ ' + e.message; $('auPw').select(); }
@@ -895,7 +906,7 @@ function autoLogoutCheck() {
   if (!s || !s.exp || Date.now() < s.exp) return;
   if (hasPages() || SAVEQ.length || saving) return;
   const t = s.token;
-  lsSet('sessTok', ''); applySession(null); goHome();
+  lsSet(SESS_KEY, ''); applySession(null); goHome();
   $('authErr').textContent = '🕑 انتهى وقت الدوام — سجّلي الدخول مرة ثانية';
   if (t) run('logout', t).catch(() => {});
 }
@@ -904,7 +915,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 /** بعد الدخول: نجيب باقي بيانات البرنامج (روابط الدرايف، Gemini، الإعدادات) */
 async function refreshInit() {
   try {
-    const g = await run('getInitData', lsGet('sessTok') || '');
+    const g = await run('getInitData', lsGet(SESS_KEY) || '');
     Object.assign(S.init, g);
     if (g.folderUrl) $('lnkFolder').href = g.folderUrl;
     if (g.dbUrl) $('lnkDb').href = g.dbUrl;
@@ -914,7 +925,7 @@ async function refreshInit() {
 }
 $('btnLogout').onclick = async () => {
   const t = S.session && S.session.token;
-  lsSet('sessTok', ''); applySession(null);
+  lsSet(SESS_KEY, ''); applySession(null);
   if (t) { try { await run('logout', t); } catch (e) {} }
 };
 
@@ -929,10 +940,18 @@ function showLogo(src) {
 try { showLogo(localStorage.getItem('companyLogo')); } catch (e) {}
 /** اسم القسم بالواجهة الرئيسية (إذا ما محفوظ يبقى «قسم تقنية المعلومات») */
 function showDeptName(n) { $('homeDept').textContent = n || 'قسم تقنية المعلومات'; }
-try { const n = localStorage.getItem('deptName'); if (n) showDeptName(n); } catch (e) {}
+try { const n = localStorage.getItem('deptName' + (DEPT_CODE ? '_' + DEPT_CODE : '')); if (n) showDeptName(n); } catch (e) {}
+/** رابط القسم: نسأل برنامج الأدمن (ونحفظه بالمتصفح احتياط إذا الأدمن ما رد) */
+async function resolveDept() {
+  if (!USE_API || !DEPT_CODE) return;
+  const k = 'deptUrl_' + DEPT_CODE;
+  try { WEB_APP_URL = await apiFetch('deptUrl', '', [DEPT_CODE]); lsSet(k, WEB_APP_URL); }
+  catch (e) { const c = lsGet(k); if (c) WEB_APP_URL = c; else { WEB_APP_URL = MASTER_URL; throw e; } }
+}
 async function init() {
   try {
-    S.init = await run('getInitData', lsGet('sessTok') || '');
+    await resolveDept();
+    S.init = await run('getInitData', lsGet(SESS_KEY) || '');
   } catch (e) {
     showMsg('<h3>تعذّر الاتصال</h3><p>' + esc(e.message) + '</p>');
     return;
@@ -1266,7 +1285,7 @@ function openView(id) {
   if (id === 'pArchive') { clearAll(); $('scanBar').style.display = 'none'; }      // كل مرة تفتح جديدة
   if (id === 'pSearch') resetSearch();    // بدون بيانات بحث سابقة
   if (id === 'pDepts') { $('deptFilter').value = ''; loadDepts(); }
-  if (id === 'pSettings') { $('stDeptName').value = (S.init && S.init.deptName) || ''; $('stUser').value = (S.init && S.init.appUser) || ''; $('stPw').value = ''; $('stPwHint').style.display = S.init && S.init.authSet ? '' : 'none'; loadScanners(); loadBackupInfo(); showGemini(S.gemini || {}); }
+  if (id === 'pSettings') { admShow(); loadScanners(); loadBackupInfo(); showGemini(S.gemini || {}); }
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === id));
   $('viewTitle').textContent = VIEW_TITLES[id];
   $('savebar').style.display = 'none';
@@ -2530,16 +2549,6 @@ async function loadScanners() {
   }
 }
 $('btnScRead').onclick = loadScanners;
-$('btnDeptName').onclick = async () => {
-  busy(true, 'جاري الحفظ...');
-  try {
-    const r = await run('saveAccount', S.session ? S.session.token : '', $('stDeptName').value, $('stUser').value, $('stPw').value);
-    S.init.deptName = r.dept; S.init.appUser = r.user; lsSet('deptName', r.dept); $('stPw').value = '';
-    if (r.token) { lsSet('sessTok', r.token); S.init.authSet = true; }       // أول حفظ: من هسه تطلع شاشة الدخول
-    applySession({ dept: r.dept, token: (S.session && S.session.token) || r.token, exp: (S.session && S.session.exp) || r.exp });
-    toast('✅ تم الحفظ');
-  } catch (e) { toast('تعذّر الحفظ: ' + e.message, 5000); } finally { busy(false); }
-};
 $('btnScSave').onclick = async () => {
   if (!SC.devices.length) return toast('اقري السكانرات أولاً');
   scCollect();
@@ -2654,6 +2663,121 @@ function drawHall() {
   out.push('<rect width="800" height="320" fill="url(#hVig)"/></g>');
   svg.innerHTML = out.join('');
 }
+/* ===================== الأقسام (واجهة الأدمن فقط) ===================== */
+let ADM = [];
+function admShow() {
+  const on = !!(S.init && S.init.isAdminApp && S.session && S.init.authSet);
+  $('admCard').style.display = on ? '' : 'none';
+  $('admBooksBox').style.display = 'none';
+  if (on) admLoad();
+}
+function deptLink(d) { return PAGES_URL + '?d=' + encodeURIComponent(d.code || ''); }
+async function admLoad() {
+  try { ADM = await run('admList'); admRender(); }
+  catch (e) { $('admList').innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
+}
+function admRender() {
+  if (!ADM.length) { $('admList').innerHTML = '<div class="empty">ما مضاف أي قسم بعد — اضغطي «＋ إضافة قسم».</div>'; return; }
+  $('admList').innerHTML = '<div style="overflow:auto"><table class="stable"><thead><tr><th>القسم</th><th>الجيميل</th><th>اسم المستخدم</th><th>كلمة المرور</th><th>الكتب</th><th>رابط القسم</th><th></th></tr></thead><tbody>' +
+    ADM.map((d, i) => '<tr data-i="' + i + '">' +
+      '<td><input type="text" data-k="dept" value="' + esc(d.dept || '') + '" placeholder="اسم القسم" style="width:190px;padding:6px 8px;font-weight:bold"></td>' +
+      '<td dir="ltr" style="text-align:right">' + esc(d.email) + '</td>' +
+      '<td><input type="text" data-k="user" value="' + esc(d.user || '') + '" placeholder="اسم المستخدم" style="width:120px;padding:6px 8px"></td>' +
+      '<td><span style="display:inline-flex;align-items:center;gap:6px"><input type="password" data-k="pw" value="' + esc(d.pw || '') + '" readonly dir="ltr" style="width:100px;padding:6px 8px">' +
+      '<button class="obtn ic" data-a="eye" title="إظهار / إخفاء">👁️</button><button class="obtn" data-a="pw" style="padding:6px 10px">🔑 تغيير</button></span></td>' +
+      '<td><button class="btn b-blue" data-a="books" style="padding:6px 12px">📚 ' + (+d.books || 0) + ' كتاب</button></td>' +
+      '<td><button class="obtn" data-a="link" style="padding:6px 10px">📋 نسخ الرابط</button></td>' +
+      '<td><button class="btn b-green" data-a="save" style="padding:7px 14px">💾 حفظ</button></td></tr>').join('') +
+    '</tbody></table></div>';
+  $('admList').querySelectorAll('[data-a]').forEach(b => b.onclick = () => admAct(b.dataset.a, b.closest('tr')));
+}
+async function admAct(a, tr) {
+  const d = ADM[+tr.dataset.i], pw = tr.querySelector('[data-k=pw]');
+  if (a === 'eye') { pw.type = pw.type === 'password' ? 'text' : 'password'; return; }
+  if (a === 'pw') {
+    showMsg('<h3>🔑 كلمة مرور ' + esc(d.dept || d.email) + '</h3><label for="admNewPw">كلمة المرور الجديدة</label><input type="text" id="admNewPw" dir="ltr" autocomplete="off">' +
+      '<div class="btns" style="justify-content:flex-start;margin-top:14px"><button class="btn b-indigo" id="admPwOk">تم</button><button class="btn b-gray" data-close>إلغاء</button></div>');
+    $('admNewPw').focus();
+    $('admPwOk').onclick = () => { const v = $('admNewPw').value; if (v.length < 4) return toast('كلمة المرور لازم 4 أحرف أو أرقام على الأقل'); pw.value = v; pw.dataset.changed = '1'; closeModal('mMsg'); toast('اضغطي «💾 حفظ» حتى تنحفظ'); };
+    return;
+  }
+  if (a === 'link') {
+    const link = deptLink(d);
+    try { await navigator.clipboard.writeText(link); toast('✅ تم نسخ رابط القسم'); }
+    catch (e) { showMsg('<h3>📋 رابط القسم</h3><input type="text" value="' + esc(link) + '" readonly dir="ltr" onclick="this.select()"><button class="btn b-gray" data-close style="margin-top:12px">إغلاق</button>'); }
+    return;
+  }
+  if (a === 'save') {
+    busy(true, 'جاري الحفظ...');
+    try {
+      ADM = await run('admSave', d.email, tr.querySelector('[data-k=dept]').value, tr.querySelector('[data-k=user]').value, pw.dataset.changed ? pw.value : '');
+      admRender(); toast('✅ تم الحفظ');
+    } catch (e) { toast('تعذّر الحفظ: ' + e.message, 5000); } finally { busy(false); }
+    return;
+  }
+  if (a === 'books') admBooks(d);
+}
+async function admBooks(d, q) {
+  const box = $('admBooksBox'); box.style.display = '';
+  box.innerHTML = '<div class="empty"><span class="spin"></span> جاري جلب كتب ' + esc(d.dept || d.email) + '...</div>';
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try {
+    const rows = await run('admBooks', d.email, { query: plainNum(q || '') });
+    const cats = (S.init && S.init.categories) || [];
+    box.innerHTML = '<div class="rhead"><b>📚 كتب ' + esc(d.dept || d.email) + ': ' + rows.length + ' كتاب</b>' +
+      '<span style="display:flex;gap:8px;align-items:center"><input type="text" id="admQ" value="' + esc(q || '') + '" placeholder="🔍 بحث بكتب القسم..." style="width:240px;padding:6px 10px"><button class="obtn" id="admQBtn">بحث</button></span></div>' +
+      (rows.length ? '<div class="rtable"><table class="stable"><thead><tr><th>العدد</th><th>التاريخ</th><th>الموضوع</th><th>الفئة</th><th>النوع</th><th class="hide-sm">الجهة المرسلة</th><th></th></tr></thead><tbody>' +
+        rows.map(r => '<tr><td class="num">' + esc(rtlNum(r.number) || '—') + '</td><td class="num">' + esc(showDate(r.date)) + '</td><td class="ttl">' + esc(r.title || 'بدون موضوع') + '</td>' +
+          '<td><span class="tag" style="background:' + CAT_COLORS[Math.max(0, cats.indexOf(r.category)) % 5] + '">' + esc(r.category) + '</span></td><td>' + esc(r.bookType || '—') + '</td>' +
+          '<td class="hide-sm">' + esc(r.sender || '—') + '</td><td><a class="o" href="' + esc(r.url) + '" target="_blank">📂 فتح</a></td></tr>').join('') + '</tbody></table></div>'
+        : '<div class="empty">لا توجد كتب</div>');
+    const go = () => admBooks(d, $('admQ').value);
+    $('admQBtn').onclick = go; $('admQ').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  } catch (e) { box.innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
+}
+$('admAdd').onclick = () => {
+  showMsg('<h3>＋ إضافة قسم</h3><label for="admUrl">رابط القسم</label><input type="text" id="admUrl" dir="ltr" placeholder="script.google.com/macros/s/.../exec">' +
+    '<p class="hint2">الصقي الرابط اللي نسختيه من نافذة النشر (Deploy) بحساب جيميل القسم.</p>' +
+    '<div class="btns" style="justify-content:flex-start;margin-top:10px"><button class="btn b-indigo" id="admUrlOk">💾 حفظ</button><button class="btn b-gray" data-close>إلغاء</button></div>');
+  $('admUrl').focus();
+  $('admUrlOk').onclick = async () => {
+    const url = $('admUrl').value.trim(); if (!url) return $('admUrl').focus();
+    closeModal('mMsg'); busy(true, 'جاري ربط القسم...');
+    try { ADM = await run('admAdd', url); admRender(); toast('✅ انضاف القسم — اكتبي اسمه واسم المستخدم وكلمة المرور واضغطي «حفظ»', 6000); }
+    catch (e) { showMsg('<h3>تعذّر إضافة القسم</h3><p>' + esc(e.message) + '</p><button class="btn b-gray" data-close>حسناً</button>'); }
+    finally { busy(false); }
+  };
+};
+$('admMe').onclick = () => {
+  showMsg('<h3>🔑 حساب الأدمن</h3><label for="admMeU">اسم المستخدم</label><input type="text" id="admMeU" value="' + esc((S.init && S.init.appUser) || '') + '">' +
+    '<label for="admMeP" style="margin-top:10px">كلمة المرور الجديدة <small style="font-weight:normal;color:var(--muted)">(اتركيها فارغة إذا ما تريدين تغيرينها)</small></label><input type="password" id="admMeP" dir="ltr" autocomplete="new-password">' +
+    '<div class="btns" style="justify-content:flex-start;margin-top:14px"><button class="btn b-indigo" id="admMeOk">💾 حفظ</button><button class="btn b-gray" data-close>إلغاء</button></div>');
+  $('admMeOk').onclick = async () => {
+    busy(true, 'جاري الحفظ...');
+    try { const r = await run('admAccount', $('admMeU').value, $('admMeP').value); S.init.appUser = r.user; closeModal('mMsg'); toast('✅ تم الحفظ'); }
+    catch (e) { toast('تعذّر الحفظ: ' + e.message, 5000); } finally { busy(false); }
+  };
+};
+/* تنزيل جدول الأقسام كملف Excel */
+$('admXls').onclick = async () => {
+  if (!ADM.length) return toast('ما أكو أقسام بعد');
+  const head = ['القسم', 'الجيميل', 'اسم المستخدم', 'كلمة المرور', 'عدد الكتب', 'رابط القسم'];
+  const rows = ADM.map(d => [d.dept || '', d.email || '', d.user || '', d.pw || '', +d.books || 0, deptLink(d)]);
+  try {
+    await loadScript(WEB + 'cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const ws = XLSX.utils.aoa_to_sheet([head].concat(rows));
+    ws['!cols'] = [{ wch: 28 }, { wch: 30 }, { wch: 16 }, { wch: 14 }, { wch: 10 }, { wch: 60 }];
+    ws['!views'] = [{ RTL: true }];
+    const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, 'الأقسام');
+    XLSX.writeFile(wb, 'الأقسام.xlsx');
+  } catch (e) {                                   // احتياط: ملف CSV ينفتح بالإكسل
+    const csv = '\uFEFF' + [head].concat(rows).map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'الأقسام.csv'; document.body.appendChild(a); a.click(); a.remove();
+  }
+};
+
 /* صورة الواجهة: من المتصفح إذا محفوظة، وإلا تنجلب مرة وحدة من Code.gs */
 const BANNER_KEY = 'homeBanner_v3';
 (function () {

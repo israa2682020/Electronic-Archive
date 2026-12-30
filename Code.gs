@@ -37,6 +37,30 @@ const COL = {}; HEADERS.forEach((h, i) => COL[h] = i);
 
 /* ===================== فتح التطبيق ===================== */
 
+/* ===================== السياق: الأدمن والأقسام =====================
+ * هذا المشروع (github_archive بحساب الأدمن) هو «الكود الأساسي»:
+ *  - يشتغل بنفسه كبرنامج الأدمن (رابط GitHub بدون ?d=).
+ *  - ويشتغل كمكتبة (Library) لمشروع كل قسم («قالب-القسم»): مشروع القسم يرسل خصائصه وأقفاله هنا،
+ *    فالكتب والشيت ومجلد الأرشيف تنحفظ بدرايف جيميل القسم، والكود واحد للكل.
+ * سجل الأقسام (REG_) = خصائص هذا المشروع نفسه، يشوفه الأدمن وكل الأقسام.
+ */
+var CTX_ = null;
+function ctx_() {
+  if (!CTX_) CTX_ = { props: PropertiesService.getScriptProperties(), cache: CacheService.getScriptCache(), lock: null, url: '', isAdminApp: true };
+  return CTX_;
+}
+function P_() { return ctx_().props; }
+function C_() { return ctx_().cache; }
+function L_() { return ctx_().lock || LockService.getScriptLock(); }
+function REG_() { return PropertiesService.getScriptProperties(); }
+function isAdminApp_() { return !!ctx_().isAdminApp; }
+/** نقاط الدخول لمشروع القسم (يستدعيها «قالب-القسم») */
+function libCtx_(c) { CTX_ = { props: c.props, cache: c.cache, lock: c.lock || null, url: c.url || '', isAdminApp: false }; }
+function libDoGet(c, e) { libCtx_(c); return doGet(e); }
+function libDoPost(c, e) { libCtx_(c); return doPost(e); }
+function libApi(c, fn, token, args) { libCtx_(c); return api(fn, token, args); }
+function libAutoBackup(c) { libCtx_(c); autoBackup(); }
+
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle(APP_NAME)
@@ -50,16 +74,23 @@ function doGet() {
  * الدوال الداخلية كلها تنتهي بـ «_» فما تنطلب مباشرة، وكل طلب يُفحص:
  * إذا الحساب محفوظ، لازم رمز دخول صالح (عدا شاشة الدخول نفسها).
  */
-const API_PUBLIC_ = { getInitData: getInitData_, getBanner: getBanner_, appLogin: appLogin_, logout: logout_, setupAccount: setupAccount_, saveAccount: saveAccount_ };
+const API_PUBLIC_ = { getInitData: getInitData_, getBanner: getBanner_, appLogin: appLogin_, logout: logout_, setupAccount: setupAccount_,
+  deptUrl: deptUrl_, register: register_ };
 const API_USER_ = {
   ocrImage: ocrImage_, ocrRotated: ocrRotated_, readBook: readBook_, saveRecord: saveRecord_, searchRecords: searchRecords_,
   deleteRecord: deleteRecord_, getGeminiStatus: getGeminiStatus_, saveGeminiSettings: saveGeminiSettings_, testGemini: testGemini,
   getBackupInfo: getBackupInfo_, createBackup: createBackup_, restoreBackup: restoreBackup_, setAutoBackup: setAutoBackup_,
-  getScanInbox: getScanInbox_, getScanFile: getScanFile_, getDepartmentStats: getDepartmentStats_, saveSettings: saveSettings_, saveDeptName: saveDeptName_
+  getScanInbox: getScanInbox_, getScanFile: getScanFile_, getDepartmentStats: getDepartmentStats_, saveSettings: saveSettings_
 };
+/* أوامر الأدمن: بس ببرنامج الأدمن وبعد تسجيل دخوله */
+const API_ADMIN_ = { admList: admList_, admAdd: admAdd_, admSave: admSave_, admBooks: admBooks_, admAccount: admAccount_ };
 function api(fn, token, args) {
   fn = String(fn || ''); args = Array.isArray(args) ? args : [];
   if (Object.prototype.hasOwnProperty.call(API_PUBLIC_, fn)) return API_PUBLIC_[fn].apply(null, args);
+  if (Object.prototype.hasOwnProperty.call(API_ADMIN_, fn)) {
+    if (!isAdminApp_() || !authOn_() || !sessionInfo_(token)) throw new Error('هذا الأمر للأدمن فقط');
+    return API_ADMIN_[fn].apply(null, args);
+  }
   if (!Object.prototype.hasOwnProperty.call(API_USER_, fn)) throw new Error('طلب غير معروف: ' + fn);
   if (authOn_() && !sessionInfo_(token)) throw new Error('انتهى الدخول — سجّلي الدخول مرة ثانية');
   return API_USER_[fn].apply(null, args);
@@ -94,7 +125,7 @@ function setup() {
 /* ===================== التهيئة ===================== */
 
 function getRoot_() {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   const id = props.getProperty('ROOT_ID');
   // إذا المجلد انمسح (صار بسلة المهملات) نسوي واحد جديد
   if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
@@ -102,11 +133,12 @@ function getRoot_() {
   clearFolderCache_();
   const folder = DriveApp.createFolder(ROOT_FOLDER_NAME);
   props.setProperty('ROOT_ID', folder.getId());
+  if (!isAdminApp_()) { shareWithAdmin_(folder); regPut_({ rootUrl: folder.getUrl() }); }
   return folder;
 }
 
 function getDb_() {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   const id = props.getProperty('DB_ID');
   // إذا قاعدة البيانات انمسحت (بسلة المهملات) نسوي وحدة جديدة فارغة
   if (id) { try { if (!DriveApp.getFileById(id).isTrashed()) return SpreadsheetApp.openById(id); } catch (e) {} }
@@ -126,6 +158,7 @@ function getDb_() {
   st.setColumnWidth(1, 220); st.setColumnWidth(2, 420);
 
   props.setProperty('DB_ID', ss.getId());
+  if (!isAdminApp_()) regPut_({ dbId: ss.getId() });
   return ss;
 }
 
@@ -186,7 +219,7 @@ function migrateSheet_(sh) {
 
 /** مجلد فرعي مع حفظ رقمه لتسريع المرات القادمة */
 function getFolderPath_(names) {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   const key = 'F_' + names.join('>');
   const cached = props.getProperty(key);
   if (cached) { try { const f = DriveApp.getFolderById(cached); if (!f.isTrashed()) return f; } catch (e) {} }
@@ -223,7 +256,8 @@ function guessType_(sender, recipient) {
 function getInitData_(token) {
   // قبل تسجيل الدخول: نرجّع بس اللي تحتاجه شاشة الدخول (بدون روابط الدرايف والإعدادات)
   if (authOn_() && !sessionInfo_(token)) {
-    return { categories: CATEGORIES, bookTypes: BOOK_TYPES, logo: COMPANY_LOGO, deptName: deptName_(), session: null, authSet: true, appUser: '' };
+    return { categories: CATEGORIES, bookTypes: BOOK_TYPES, logo: COMPANY_LOGO, deptName: deptName_(), session: null, authSet: true, appUser: '',
+      isAdminApp: isAdminApp_(), noAccount: !isAdminApp_() && !deptHasAccount_() };
   }
   const ss = getDb_();
   try { importCompanyDepartments_(ss); } catch (e) {}   // إضافة أقسام الشركة تلقائياً (مرة واحدة) حتى لو لم يُشغَّل setup
@@ -242,7 +276,10 @@ function getInitData_(token) {
     session: sessionInfo_(token),
     deptNames: getDepartments_(ss),
     authSet: authOn_(),
-    appUser: ((sessionInfo_(token) || !authOn_()) ? PropertiesService.getScriptProperties().getProperty('APP_USER') : '') || '',
+    isAdminApp: isAdminApp_(),
+    isAdmin: isAdminApp_() && !!sessionInfo_(token),
+    noAccount: !isAdminApp_() && !deptHasAccount_(),
+    appUser: ((sessionInfo_(token) || !authOn_()) ? appUser_() : '') || '',
     storage: storageInfo_()
   };
 }
@@ -644,7 +681,7 @@ function saveRecord_(p) {
   row[COL['ملاحظات']] = safeCell_(p.notes);
   row[COL['المؤرشِف']] = Session.getActiveUser().getEmail() || '';
 
-  const lock = LockService.getScriptLock();
+  const lock = L_();
   lock.waitLock(30000);
   let serial, r;
   try {
@@ -658,6 +695,7 @@ function saveRecord_(p) {
   } finally {
     lock.releaseLock();
   }
+  if (!isAdminApp_()) { try { regPut_({ books: sh.getLastRow() - 1 }); } catch (e) {} }
   return { ok: true, serial: serial, url: url, name: name, storage: storageInfo_() };
 }
 
@@ -676,6 +714,10 @@ function searchRecords_(f) {
   f = f || {};
   const sh = getDb_().getSheetByName(RECORDS_SHEET);
   ensureHeaders_(sh);
+  return searchSheet_(sh, f);
+}
+/** البحث بورقة سجل (تستعمله شاشة البحث، والأدمن لما يشوف كتب قسم) */
+function searchSheet_(sh, f) {
   const last = sh.getLastRow();
   if (last < 2) return [];
   const has = s => String(s || '').trim();
@@ -683,8 +725,8 @@ function searchRecords_(f) {
   const date = normDate_(f.date), from = normDate_(f.from), to = normDate_(f.to);
   // البرنامج لقسم واحد: البحث يطلّع بس كتب القسم المكتوب بالإعدادات (والكتب اللي بدون قسم)
   const deptKey = v => arNorm_(v).replace(/^قسم\s+/, '');
-  if (authOn_()) sessDept_(f.token);
-  const myDept = f.department ? '' : deptKey(deptName_());
+  // كل قسم إله شيت خاص بيه، فما نحتاج نفلتر باسم القسم
+  const myDept = '';
   const rows = sh.getRange(2, 1, last - 1, HEADERS.length).getDisplayValues();
   const res = [];
   for (let i = rows.length - 1; i >= 0 && res.length < 500; i--) {
@@ -797,7 +839,7 @@ function deleteDepartment_(tok, name) {
 }
 
 function clearFolderCache_() {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   Object.keys(props.getProperties()).filter(k => k.indexOf('F_') === 0).forEach(k => props.deleteProperty(k));
 }
 
@@ -806,7 +848,7 @@ function clearFolderCache_() {
 const DEFAULT_SETTINGS = { scanMode: 'dialog', dpi: 300, color: 'color', adf: true, mergePdf: true, scanFolder: '', scanner: '', quality: 'medium' };
 
 function getSettings_() {
-  const raw = PropertiesService.getScriptProperties().getProperty('SETTINGS');
+  const raw = P_().getProperty('SETTINGS');
   let s = {};
   try { s = raw ? JSON.parse(raw) : {}; } catch (e) {}
   return Object.assign({}, DEFAULT_SETTINGS, s);
@@ -818,7 +860,7 @@ function saveSettings_(s) {
   clean.dpi = [150, 200, 300, 400, 600].indexOf(+clean.dpi) >= 0 ? +clean.dpi : 300;
   clean.adf = !!clean.adf; clean.mergePdf = !!clean.mergePdf;
   if (['high', 'medium', 'low'].indexOf(clean.quality) < 0) clean.quality = 'medium';
-  PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(clean));
+  P_().setProperty('SETTINGS', JSON.stringify(clean));
   return clean;
 }
 
@@ -869,7 +911,7 @@ function getBackupInfo_() {
 
 /** حجم كل ملفات الأرشيف في Drive (يُحفظ مؤقتاً 10 دقائق) */
 function archiveSize_() {
-  const cache = CacheService.getScriptCache();
+  const cache = C_();
   const c = cache.get('ARCHIVE_SIZE');
   if (c) return +c;
   let total = 0;
@@ -893,7 +935,7 @@ function createBackup_() {
 function restoreBackup_(id) {
   const src = SpreadsheetApp.openById(id);
   if (DriveApp.getFileById(id).getParents().next().getId() !== getBackupFolder_().getId()) throw new Error('هذا الملف ليس نسخة احتياطية');
-  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  const lock = L_(); lock.waitLock(30000);
   try {
     backupInternal_('تلقائية قبل الاستعادة');
     const ss = getDb_();
@@ -929,8 +971,12 @@ function autoBackup() { backupInternal_('أسبوعية تلقائية'); }
 const GEMINI_BASE_ = 'https://generativelanguage.googleapis.com/v1beta';
 
 function geminiConf_() {
-  const p = PropertiesService.getScriptProperties();
-  return { key: p.getProperty('GEMINI_KEY') || '', on: p.getProperty('GEMINI_ON') === '1', model: p.getProperty('GEMINI_MODEL') || '' };
+  const p = P_();
+  let key = p.getProperty('GEMINI_KEY') || '', on = p.getProperty('GEMINI_ON') === '1';
+  if (!key && !isAdminApp_()) {               // القسم ما حاط مفتاح: يستعمل مفتاح الأدمن
+    try { const r = REG_(); key = r.getProperty('GEMINI_KEY') || ''; on = r.getProperty('GEMINI_ON') === '1'; } catch (e) {}
+  }
+  return { key: key, on: on, model: p.getProperty('GEMINI_MODEL') || '' };
 }
 
 function getGeminiStatus_() {
@@ -940,8 +986,8 @@ function getGeminiStatus_() {
 
 /** o = {key (اختياري), on} — المفتاح يُحفظ في خصائص السكربت، لا في قاعدة البيانات */
 function saveGeminiSettings_(o) {
-  const p = PropertiesService.getScriptProperties();
-  if (o && typeof o.key === 'string' && o.key.trim()) { p.setProperty('GEMINI_KEY', o.key.trim()); ['GEMINI_MODEL', 'GEMINI_MODELS'].forEach(k => p.deleteProperty(k)); CacheService.getScriptCache().remove('GEMINI_DOWN'); }
+  const p = P_();
+  if (o && typeof o.key === 'string' && o.key.trim()) { p.setProperty('GEMINI_KEY', o.key.trim()); ['GEMINI_MODEL', 'GEMINI_MODELS'].forEach(k => p.deleteProperty(k)); C_().remove('GEMINI_DOWN'); }
   if (o && o.removeKey) { p.deleteProperty('GEMINI_KEY'); p.deleteProperty('GEMINI_MODEL'); p.setProperty('GEMINI_ON', '0'); }
   if (o && typeof o.on === 'boolean') p.setProperty('GEMINI_ON', o.on ? '1' : '0');
   return getGeminiStatus_();
@@ -949,7 +995,7 @@ function saveGeminiSettings_(o) {
 
 /** قائمة نماذج Flash المتاحة لهذا المفتاح مرتبة من الأفضل (تُحفظ يوماً واحداً) */
 function geminiModels_(key, force) {
-  const p = PropertiesService.getScriptProperties();
+  const p = P_();
   const cached = p.getProperty('GEMINI_MODELS'), ts = +p.getProperty('GEMINI_MODELS_TS') || 0;
   if (cached && !force && Date.now() - ts < 86400000) return JSON.parse(cached);
   const r = UrlFetchApp.fetch(GEMINI_BASE_ + '/models?pageSize=200', { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
@@ -976,7 +1022,7 @@ function geminiModels_(key, force) {
  * يجرب النموذج التالي تلقائياً. يرجع {res, model}
  */
 function geminiCall_(key, body, skip) {
-  const p = PropertiesService.getScriptProperties();
+  const p = P_();
   let list = geminiModels_(key).filter(m => !(skip || []).includes(m));
   const last = p.getProperty('GEMINI_MODEL');
   if (last && list.indexOf(last) > 0) list = [last].concat(list.filter(m => m !== last));   // آخر نموذج نجح أولاً
@@ -1097,7 +1143,7 @@ function geminiExtract_(imageB64, category, topB64) {
       reason = (cand.finishReason ? 'السبب: ' + cand.finishReason : 'بدون سبب') + (fb ? ' / ' + fb : '');
     }
     Logger.log('Gemini بدون نتيجة: ' + model + ' — ' + reason);
-    PropertiesService.getScriptProperties().deleteProperty('GEMINI_MODEL');   // لا نبدأ بهذا النموذج مرة ثانية
+    P_().deleteProperty('GEMINI_MODEL');   // لا نبدأ بهذا النموذج مرة ثانية
   }
   if (!f) { const e = new Error('لم يُرجع Gemini نتيجة (' + model + ' — ' + reason + ')'); e.code = 422; throw e; }
   const norm = v => clean_(toWesternDigits_(v || ''));
@@ -1107,13 +1153,13 @@ function geminiExtract_(imageB64, category, topB64) {
   };
   const d = toWesternDigits_(f.date || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
   if (d) out.date = fmtDate_(d[1], d[2], d[3]);
-  PropertiesService.getScriptProperties().setProperty('GEMINI_MODEL', model);
+  P_().setProperty('GEMINI_MODEL', model);
   return { fields: out, model: model, text: JSON.stringify(f, null, 2), upsideDown: f.upsideDown === true };
 }
 
 /** زر «اختبار» في الإعدادات */
 function testGemini() {
-  CacheService.getScriptCache().remove('GEMINI_DOWN');
+  C_().remove('GEMINI_DOWN');
   try { return testGeminiInner_(); } catch (e) { throw permError_(e); }
 }
 function testGeminiInner_() {
@@ -1133,7 +1179,7 @@ function readBook_(page, category, force, top) {
   const c = geminiConf_();
   if (!c.on || !c.key) return { needOcr: true, notice: '' };
   // «استراحة»: إذا فشل Gemini قبل قليل لا نجربه 10 دقائق (حتى لا ينتظر كل كتاب دقيقة)
-  const cache = CacheService.getScriptCache();
+  const cache = C_();
   if (force) cache.remove('GEMINI_DOWN');            // زر «إعادة القراءة التلقائية»
   const down = cache.get('GEMINI_DOWN');
   if (down) return { needOcr: true, notice: down + ' — سنعيد تجربة القراءة الذكية بعد دقائق', paused: true };
@@ -1156,7 +1202,7 @@ function readBook_(page, category, force, top) {
  * الأقسام التي أضافها المستخدم بنفسه تبقى كما هي.
  */
 function importCompanyDepartments_(ss) {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   if (props.getProperty('DEPTS_2013') === '1') return;
   const cur = getDepartments_(ss);
   const used = {};
@@ -1184,7 +1230,7 @@ function childFolder_(parent, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 function scanInbox_() {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   const id = props.getProperty('SCAN_INBOX_ID');
   if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
   const f = childFolder_(getRoot_(), SCAN_INBOX);
@@ -1227,7 +1273,7 @@ const COMPANY_LOGO = 'data:image/webp;base64,UklGRnZEAABXRUJQVlA4WAoAAAAQAAAAPwE
 
 /** مرة وحدة: أرقام الكتب المحفوظة سابقاً ترجع لترتيب قراءتها (من اليمين) وتُعرض صح بالجدول */
 function fixOldNumbers_(ss) {
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   if (props.getProperty('NUM_RTL_1') === '1') return;
   const sh = ss.getSheetByName(RECORDS_SHEET), last = sh.getLastRow();
   if (last > 1) {
@@ -1239,10 +1285,17 @@ function fixOldNumbers_(ss) {
 
 /* ===================== اسم القسم (من الإعدادات) ===================== */
 /** القسم اللي يستعمل البرنامج: يظهر بالواجهة الرئيسية وينحفظ ويا كل كتاب */
-function deptName_() { return PropertiesService.getScriptProperties().getProperty('DEPT_NAME') || ''; }
+function deptName_() {
+  if (!isAdminApp_()) { const e = myEntry_(); if (e && e.dept) return e.dept; }
+  return P_().getProperty('DEPT_NAME') || '';
+}
+function appUser_() {
+  if (!isAdminApp_()) { const e = myEntry_(); return (e && e.user) || ''; }
+  return P_().getProperty('APP_USER') || '';
+}
 function saveDeptName_(name) {
   name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  const p = PropertiesService.getScriptProperties();
+  const p = P_();
   if (name) p.setProperty('DEPT_NAME', name); else p.deleteProperty('DEPT_NAME');
   return name;
 }
@@ -1267,27 +1320,27 @@ function hash_(pw) {
   const salt = 'arsheef:' + ScriptApp.getScriptId();
   return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + String(pw), Utilities.Charset.UTF_8));
 }
-function deptPw_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('DEPT_PW') || '{}'); } catch (e) { return {}; } }
-function saveDeptPw_(m) { PropertiesService.getScriptProperties().setProperty('DEPT_PW', JSON.stringify(m)); }
+function deptPw_() { try { return JSON.parse(P_().getProperty('DEPT_PW') || '{}'); } catch (e) { return {}; } }
+function saveDeptPw_(m) { P_().setProperty('DEPT_PW', JSON.stringify(m)); }
 function checkPw_(pw) { pw = String(pw || ''); if (pw.length < 4) throw new Error('الباسوورد لازم يكون 4 أحرف أو أرقام على الأقل'); return pw; }
 function setPw_(name, pw) { const m = deptPw_(); m[name] = hash_(checkPw_(pw)); saveDeptPw_(m); }
 /** تغيير اسم القسم (أو حذفه إذا الاسم الجديد فارغ) بالباسووردات والجلسات المفتوحة */
 function renamePw_(oldName, newName) {
   const m = deptPw_();
   if (m[oldName]) { if (newName) m[newName] = m[oldName]; delete m[oldName]; saveDeptPw_(m); }
-  const props = PropertiesService.getScriptProperties(), all = props.getProperties();
+  const props = P_(), all = props.getProperties();
   Object.keys(all).filter(k => k.indexOf('TK_') === 0).forEach(k => {
     try { const t = JSON.parse(all[k]); if (t.d === oldName) { if (newName) { t.d = newName; props.setProperty(k, JSON.stringify(t)); } else props.deleteProperty(k); } } catch (e) {}
   });
 }
 function newToken_(d, admin) {
   const tok = Utilities.getUuid().replace(/-/g, '');
-  PropertiesService.getScriptProperties().setProperty('TK_' + tok, JSON.stringify({ d: d, a: admin ? 1 : 0, t: Date.now() }));
+  P_().setProperty('TK_' + tok, JSON.stringify({ d: d, a: admin ? 1 : 0, t: Date.now() }));
   return tok;
 }
 function readToken_(tok) {
   if (!tok || !/^[0-9a-f]{32}$/.test(tok)) return null;
-  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('TK_' + tok) || 'null'); } catch (e) { return null; }
+  try { return JSON.parse(P_().getProperty('TK_' + tok) || 'null'); } catch (e) { return null; }
 }
 /* خروج تلقائي: كل دخول ينتهي الساعة 2 الظهر (بتوقيت بغداد) حتى لو المستخدم نسى يضغط «خروج» */
 const LOGOUT_HOUR = 14;
@@ -1316,11 +1369,11 @@ function loginDept_(name, pw) {
   if (h !== hash_(pw)) throw new Error('الباسوورد غلط');
   return { token: newToken_(name, false), dept: name };
 }
-function logout_(tok) { if (tok && /^[0-9a-f]{32}$/.test(tok)) PropertiesService.getScriptProperties().deleteProperty('TK_' + tok); return true; }
+function logout_(tok) { if (tok && /^[0-9a-f]{32}$/.test(tok)) P_().deleteProperty('TK_' + tok); return true; }
 
 /** دخول مدير النظام. أول مرة: الباسوورد اللي ينكتب يصير باسوورد المدير */
 function adminLogin_(pw) {
-  const props = PropertiesService.getScriptProperties(), cur = props.getProperty('ADMIN_PW');
+  const props = P_(), cur = props.getProperty('ADMIN_PW');
   if (!cur) { props.setProperty('ADMIN_PW', hash_(checkPw_(pw))); }
   else { Utilities.sleep(400); if (cur !== hash_(pw)) throw new Error('باسوورد مدير النظام غلط'); }
   // جلسات المدير القديمة (أكثر من 3 ساعات) تنمسح
@@ -1342,7 +1395,7 @@ function setDeptPassword_(tok, name, pw) {
 /** المدير يغيّر باسوورده */
 function changeAdminPassword_(tok, pw) {
   requireAdmin_(tok);
-  PropertiesService.getScriptProperties().setProperty('ADMIN_PW', hash_(checkPw_(pw)));
+  P_().setProperty('ADMIN_PW', hash_(checkPw_(pw)));
   return true;
 }
 
@@ -1351,26 +1404,35 @@ function changeAdminPassword_(tok, pw) {
  * أول مرة: تنكتب البيانات الثلاثة وتنحفظ. بعدها أي حاسبة تفتح البرنامج تطلع لها شاشة الدخول
  * (اسم القسم مكتوب فوق، وتنكتب اسم المستخدم وكلمة المرور).
  */
-function authOn_() { return !!PropertiesService.getScriptProperties().getProperty('APP_PW'); }
+function authOn_() { return isAdminApp_() ? !!P_().getProperty('APP_PW') : true; }   // القسم: دايماً يحتاج دخول
+function deptHasAccount_() { const e = myEntry_(); return !!(e && e.user && e.pw); }
 function userToken_(user) {
   const tok = Utilities.getUuid().replace(/-/g, '');
-  PropertiesService.getScriptProperties().setProperty('TK_' + tok, JSON.stringify({ u: user, t: Date.now() }));
+  P_().setProperty('TK_' + tok, JSON.stringify({ u: user, t: Date.now() }));
   return tok;
 }
 function cleanUser_(u) { u = String(u || '').trim().slice(0, 40); if (!u) throw new Error('اكتبي اسم المستخدم'); return u; }
 /** أول مرة فقط: حفظ اسم القسم واسم المستخدم وكلمة المرور */
 function setupAccount_(dept, user, pw) {
+  if (!isAdminApp_()) throw new Error('حساب القسم يحدده الأدمن');
   if (authOn_()) throw new Error('الحساب محفوظ من قبل — ادخلي باسم المستخدم وكلمة المرور');
   dept = String(dept || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!dept) throw new Error('اكتبي اسم القسم');
   user = cleanUser_(user);
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   props.setProperty('DEPT_NAME', dept); props.setProperty('APP_USER', user); props.setProperty('APP_PW', hash_(checkPw_(pw)));
   return { token: userToken_(user), dept: dept, user: user };
 }
 /** الدخول */
 function appLogin_(user, pw) {
-  const props = PropertiesService.getScriptProperties();
+  if (!isAdminApp_()) {                      // القسم: الحساب يحدده الأدمن من فقرة «الأقسام»
+    const e = myEntry_();
+    if (!e || !e.user || !e.pw) throw new Error('الأدمن ما حدد حساب لهذا القسم بعد');
+    Utilities.sleep(400);
+    if (String(user || '').trim() !== e.user || String(pw || '') !== e.pw) throw new Error('اسم المستخدم أو كلمة المرور غلط');
+    return { token: userToken_(e.user), dept: e.dept || '', user: e.user, exp: sessionExpiry_(Date.now()) };
+  }
+  const props = P_();
   if (!authOn_()) throw new Error('ما محفوظ حساب بعد');
   Utilities.sleep(400);
   if (String(user || '').trim() !== props.getProperty('APP_USER') || hash_(pw) !== props.getProperty('APP_PW'))
@@ -1379,13 +1441,14 @@ function appLogin_(user, pw) {
 }
 /** من الإعدادات: تغيير اسم القسم واسم المستخدم، وكلمة المرور (إذا انكتبت) */
 function saveAccount_(tok, dept, user, pw) {
+  if (!isAdminApp_()) throw new Error('حساب القسم يحدده الأدمن');
   const first = !authOn_();                 // أول مرة (ما محفوظ حساب): الحفظ من الإعدادات بدون دخول
   if (!first) sessDept_(tok);
   if (first && !pw) throw new Error('اكتبي كلمة المرور');
   dept = String(dept || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!dept) throw new Error('اكتبي اسم القسم');
   user = cleanUser_(user);
-  const props = PropertiesService.getScriptProperties();
+  const props = P_();
   props.setProperty('DEPT_NAME', dept); props.setProperty('APP_USER', user);
   if (pw) props.setProperty('APP_PW', hash_(checkPw_(pw)));
   return { dept: dept, user: user, token: first ? userToken_(user) : '', exp: first ? sessionExpiry_(Date.now()) : 0 };
@@ -1396,7 +1459,7 @@ function saveAccount_(tok, dept, user, pw) {
 function deleteRecord_(tok, url) {
   if (authOn_()) sessDept_(tok);
   url = String(url || ''); if (!url) throw new Error('الكتاب غير محدد');
-  const sh = getDb_().getSheetByName(RECORDS_SHEET), lock = LockService.getScriptLock();
+  const sh = getDb_().getSheetByName(RECORDS_SHEET), lock = L_();
   lock.waitLock(30000);
   try {
     const last = sh.getLastRow(); if (last < 2) throw new Error('الكتاب غير موجود');
@@ -1407,7 +1470,106 @@ function deleteRecord_(tok, url) {
     if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} }
     sh.deleteRow(i + 2);
   } finally { lock.releaseLock(); }
+  if (!isAdminApp_()) { try { regPut_({ books: sh.getLastRow() - 1 }); } catch (e) {} }
   return true;
+}
+
+/* ===================== سجل الأقسام والأدمن ===================== */
+/*
+ * كل قسم = مشروع منسوخ من «قالب-القسم» ومنشور من جيميل القسم. سجله هنا: D_<جيميل القسم> = {
+ *   email, url, code, dept, user, pw, books, dbId, rootUrl, t }
+ * كلمة مرور القسم تنحفظ هنا حتى الأدمن يكدر يشوفها (زر 👁️) — هذا طلب الأدمن.
+ */
+function myEmail_() { return Session.getEffectiveUser().getEmail() || ''; }
+function regGet_(email) { try { return JSON.parse(REG_().getProperty('D_' + email) || 'null'); } catch (e) { return null; } }
+function myEntry_() { if (isAdminApp_()) return null; if (!ctx_().entry) ctx_().entry = regGet_(myEmail_()) || null; return ctx_().entry; }
+function regPut_(patch, email) {
+  email = email || myEmail_();
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cur = regGet_(email) || { email: email, code: newCode_(), t: Date.now() };
+    Object.keys(patch || {}).forEach(k => cur[k] = patch[k]);
+    REG_().setProperty('D_' + email, JSON.stringify(cur));
+    if (!isAdminApp_() && email === myEmail_()) ctx_().entry = cur;
+    return cur;
+  } finally { lock.releaseLock(); }
+}
+function regAll_() {
+  const all = REG_().getProperties();
+  return Object.keys(all).filter(k => k.indexOf('D_') === 0).map(k => { try { return JSON.parse(all[k]); } catch (e) { return null; } })
+    .filter(Boolean).sort((a, b) => (a.t || 0) - (b.t || 0));
+}
+function newCode_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 6); }
+function adminEmail_() { return REG_().getProperty('ADMIN_EMAIL') || ''; }
+function adminKey_() {
+  const r = REG_(); let k = r.getProperty('ADMIN_KEY');
+  if (!k) { k = Utilities.getUuid().replace(/-/g, ''); r.setProperty('ADMIN_KEY', k); }
+  return k;
+}
+/** مجلد أرشيف القسم ينشارك ويا الأدمن (قراءة بس) حتى يفتح كتبه */
+function shareWithAdmin_(folder) {
+  const a = adminEmail_(); if (!a || a === myEmail_()) return;
+  try { Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: a }, folder.getId(), { sendNotificationEmail: false }); }
+  catch (e) { try { folder.addViewer(a); } catch (e2) {} }
+}
+/** رابط القسم من رمزه (?d=رمز بصفحة GitHub) — من برنامج الأدمن */
+function deptUrl_(code) {
+  code = String(code || '');
+  const e = regAll_().find(x => x.code === code);
+  if (!e || !e.url) throw new Error('رابط القسم غير صحيح — اطلبي الرابط من الأدمن');
+  return e.url;
+}
+/** يستدعيه برنامج الأدمن لما يضيف قسم: القسم يسجّل نفسه ويسوي مجلده وشيته */
+function register_(key, url) {
+  if (isAdminApp_()) throw new Error('هذا رابط برنامج الأدمن، مو رابط قسم');
+  if (!key || key !== REG_().getProperty('ADMIN_KEY')) throw new Error('غير مسموح');
+  const root = getRoot_(); shareWithAdmin_(root);
+  const ss = getDb_();
+  const sh = ss.getSheetByName(RECORDS_SHEET);
+  return regPut_({ url: String(url || ctx_().url || ''), dbId: ss.getId(), rootUrl: root.getUrl(), books: Math.max(0, sh.getLastRow() - 1) });
+}
+function admList_() {
+  if (!adminEmail_()) REG_().setProperty('ADMIN_EMAIL', myEmail_());
+  return regAll_();
+}
+/** إضافة قسم: الأدمن يلصق رابط الـ Web app مال القسم */
+function admAdd_(url) {
+  url = String(url || '').trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/(exec|dev)$/.test(url)) throw new Error('الرابط مو رابط Web app — لازم يبدي بـ script.google.com/macros/s/ وينتهي بـ /exec');
+  REG_().setProperty('ADMIN_EMAIL', myEmail_());
+  const r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain', muteHttpExceptions: true, followRedirects: true,
+    payload: JSON.stringify({ fn: 'register', token: '', args: [adminKey_(), url] }) });
+  let d = null; try { d = JSON.parse(r.getContentText()); } catch (e) {}
+  if (!d) throw new Error('القسم ما رد — تأكدي إن النشر Who has access: Anyone، وإن جيميل القسم Editor على مشروع github_archive');
+  if (!d.ok) throw new Error(d.error || 'تعذّر تسجيل القسم');
+  return regAll_();
+}
+/** حفظ اسم القسم واسم المستخدم وكلمة المرور */
+function admSave_(email, dept, user, pw) {
+  if (!regGet_(email)) throw new Error('القسم غير موجود');
+  const patch = { dept: String(dept || '').replace(/\s+/g, ' ').trim().slice(0, 80), user: String(user || '').trim().slice(0, 40) };
+  if (!patch.dept) throw new Error('اكتبي اسم القسم');
+  if (!patch.user) throw new Error('اكتبي اسم المستخدم');
+  if (pw != null && pw !== '') patch.pw = checkPw_(pw);
+  if (!(regGet_(email).pw || patch.pw)) throw new Error('حددي كلمة المرور');
+  regPut_(patch, email);
+  return regAll_();
+}
+/** كتب قسم (الأدمن يقرأ شيت القسم المنشارك وياه) */
+function admBooks_(email, f) {
+  const e = regGet_(email);
+  if (!e || !e.dbId) throw new Error('القسم ما عنده قاعدة بيانات بعد');
+  let ss;
+  try { ss = SpreadsheetApp.openById(e.dbId); } catch (x) { throw new Error('ما أكدر أفتح قاعدة بيانات القسم — لازم مجلد أرشيفه يكون منشارك ويا حساب الأدمن'); }
+  const sh = ss.getSheetByName(RECORDS_SHEET);
+  return sh ? searchSheet_(sh, f || {}) : [];
+}
+/** تغيير اسم المستخدم وكلمة المرور مال الأدمن */
+function admAccount_(user, pw) {
+  const props = P_();
+  props.setProperty('APP_USER', cleanUser_(user));
+  if (pw) props.setProperty('APP_PW', hash_(checkPw_(pw)));
+  return { user: props.getProperty('APP_USER') };
 }
 
 /* صورة الواجهة الرئيسية (صورتين أرشفة متداخلات، JPEG 1600×480) — تنرسل مرة وحدة وتنحفظ بالمتصفح */
