@@ -603,6 +603,18 @@ window.addEventListener('load', function () {
   </div>
 </section>
 
+<!-- ===================== كتب قسم (واجهة الأدمن) ===================== -->
+<section id="pDeptBooks" class="panel">
+  <div class="card sbox">
+    <div class="sq">
+      <input type="text" id="dbQuery" autocomplete="off" placeholder="🔍 اكتبي رقم الكتاب أو أي كلمة من الموضوع أو الجهة...">
+      <button class="btn b-teal" id="dbSearch">🔍 بحث</button>
+      <button class="btn b-gray" id="dbBack">⬅️ رجوع للأقسام</button>
+    </div>
+  </div>
+  <div class="card rbox"><div id="dbResults"></div></div>
+</section>
+
 <!-- ===================== الإعدادات ===================== -->
 <section id="pSettings" class="panel">
   <div class="card c-purple" id="admCard" style="display:none">
@@ -612,7 +624,6 @@ window.addEventListener('load', function () {
     <div id="admList"><div class="empty"><span class="spin"></span> جاري التحميل...</div></div>
     <div style="margin-top:14px"><button class="btn b-indigo" id="admAdd">＋ إضافة قسم</button></div>
   </div>
-  <div class="card rbox" id="admBooksBox" style="display:none"></div>
   <div class="card c-orange links-card">
     <h2>🔗 ملفات الأرشيف في Google Drive</h2>
     <p class="hint2" style="margin-top:0">لمتابعة الشغل: كل الكتب المؤرشفة وقاعدة بياناتها محفوظة هنا.</p>
@@ -1270,7 +1281,7 @@ function fillDeptSelects(list) {
 }
 
 /* ===================== التنقل بين الشاشات ===================== */
-const VIEW_TITLES = { pArchive: '📄 أرشفة كتاب جديد', pSearch: '🔍 البحث في الأرشيف', pDepts: '🏢 الأقسام', pSettings: '⚙️ الإعدادات' };
+const VIEW_TITLES = { pDeptBooks: '📚 كتب القسم', pArchive: '📄 أرشفة كتاب جديد', pSearch: '🔍 البحث في الأرشيف', pDepts: '🏢 الأقسام', pSettings: '⚙️ الإعدادات' };
 function goHome() {
   $('app').classList.remove('show'); $('home').classList.add('show');
   document.querySelectorAll('.modal').forEach(m => m.classList.remove('show'));
@@ -2668,7 +2679,6 @@ let ADM = [];
 function admShow() {
   const on = !!(S.init && S.init.isAdminApp && S.session && S.init.authSet);
   $('admCard').style.display = on ? '' : 'none';
-  $('admBooksBox').style.display = 'none';
   if (on) admLoad();
 }
 function deptLink(d) { return PAGES_URL + '?d=' + encodeURIComponent(d.code || ''); }
@@ -2717,24 +2727,32 @@ async function admAct(a, tr) {
   }
   if (a === 'books') admBooks(d);
 }
-async function admBooks(d, q) {
-  const box = $('admBooksBox'); box.style.display = '';
-  box.innerHTML = '<div class="empty"><span class="spin"></span> جاري جلب كتب ' + esc(d.dept || d.email) + '...</div>';
-  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+/* كتب قسم: واجهة لوحدها، وبيها «رجوع للأقسام» */
+let ADM_DEPT = null;
+function admBooks(d) {
+  ADM_DEPT = d; $('dbQuery').value = '';
+  openView('pDeptBooks');
+  $('viewTitle').textContent = '📚 كتب ' + (d.dept || d.email);
+  admBooksLoad();
+}
+async function admBooksLoad() {
+  const d = ADM_DEPT, box = $('dbResults'); if (!d) return;
+  box.innerHTML = '<div class="empty"><span class="spin"></span> جاري جلب الكتب...</div>';
   try {
-    const rows = await run('admBooks', d.email, { query: plainNum(q || '') });
+    const rows = await run('admBooks', d.email, { query: plainNum($('dbQuery').value) });
     const cats = (S.init && S.init.categories) || [];
-    box.innerHTML = '<div class="rhead"><b>📚 كتب ' + esc(d.dept || d.email) + ': ' + rows.length + ' كتاب</b>' +
-      '<span style="display:flex;gap:8px;align-items:center"><input type="text" id="admQ" value="' + esc(q || '') + '" placeholder="🔍 بحث بكتب القسم..." style="width:240px;padding:6px 10px"><button class="obtn" id="admQBtn">بحث</button></span></div>' +
-      (rows.length ? '<div class="rtable"><table class="stable"><thead><tr><th>العدد</th><th>التاريخ</th><th>الموضوع</th><th>الفئة</th><th>النوع</th><th class="hide-sm">الجهة المرسلة</th><th></th></tr></thead><tbody>' +
-        rows.map(r => '<tr><td class="num">' + esc(rtlNum(r.number) || '—') + '</td><td class="num">' + esc(showDate(r.date)) + '</td><td class="ttl">' + esc(r.title || 'بدون موضوع') + '</td>' +
-          '<td><span class="tag" style="background:' + CAT_COLORS[Math.max(0, cats.indexOf(r.category)) % 5] + '">' + esc(r.category) + '</span></td><td>' + esc(r.bookType || '—') + '</td>' +
-          '<td class="hide-sm">' + esc(r.sender || '—') + '</td><td><a class="o" href="' + esc(r.url) + '" target="_blank">📂 فتح</a></td></tr>').join('') + '</tbody></table></div>'
-        : '<div class="empty">لا توجد كتب</div>');
-    const go = () => admBooks(d, $('admQ').value);
-    $('admQBtn').onclick = go; $('admQ').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    if (!rows.length) { box.innerHTML = '<div class="empty">لا توجد كتب</div>'; return; }
+    box.innerHTML = '<div class="rhead"><b>النتائج: ' + rows.length + (rows.length === 1 ? ' كتاب' : ' كتب') + '</b><span>الأحدث أولاً</span></div>' +
+      '<div class="rtable"><table class="stable"><thead><tr><th>العدد</th><th>التاريخ</th><th>الموضوع</th><th>الفئة</th><th>النوع</th><th class="hide-sm">الجهة المرسلة</th><th class="hide-sm">المرفقات</th><th></th></tr></thead><tbody>' +
+      rows.map(r => '<tr><td class="num">' + esc(rtlNum(r.number) || '—') + '</td><td class="num">' + esc(showDate(r.date)) + '</td><td class="ttl">' + esc(r.title || 'بدون موضوع') + '</td>' +
+        '<td><span class="tag" style="background:' + CAT_COLORS[Math.max(0, cats.indexOf(r.category)) % 5] + '">' + esc(r.category) + '</span></td><td>' + esc(r.bookType || '—') + '</td>' +
+        '<td class="hide-sm">' + esc(r.sender || '—') + '</td><td class="hide-sm">' + esc(r.attachmentPages || 0) + '</td><td><a class="o" href="' + esc(r.url) + '" target="_blank">📂 فتح</a></td></tr>').join('') +
+      '</tbody></table></div>';
   } catch (e) { box.innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
 }
+$('dbSearch').onclick = admBooksLoad;
+$('dbQuery').addEventListener('keydown', e => { if (e.key === 'Enter') admBooksLoad(); });
+$('dbBack').onclick = () => openView('pSettings');
 $('admAdd').onclick = () => {
   showMsg('<h3>＋ إضافة قسم</h3><label for="admUrl">رابط القسم</label><input type="text" id="admUrl" dir="ltr" placeholder="script.google.com/macros/s/.../exec">' +
     '<p class="hint2">الصقي الرابط اللي نسختيه من نافذة النشر (Deploy) بحساب جيميل القسم.</p>' +
