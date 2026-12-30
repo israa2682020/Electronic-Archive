@@ -1516,8 +1516,8 @@ function shareWithAdmin_(folder) {
 function deptUrl_(code) {
   code = String(code || '');
   const low = code.toLowerCase();
-  // الرابط ينكتب باسم المستخدم مال القسم بس (مثل ?d=it)
-  const e = low ? regAll_().find(x => linkName_(x.user) === low) : null;
+  // الرابط ينكتب باسم جيميل القسم (قبل @) — ثابت ما يتغير (مثل ?d=itdep674)
+  const e = low ? regAll_().find(x => linkName_(x.email) === low) : null;
   if (!e || !e.url) throw new Error('رابط القسم غير صحيح — اطلبي الرابط من الأدمن');
   return e.url;
 }
@@ -1530,8 +1530,8 @@ function register_(key, url) {
   const sh = ss.getSheetByName(RECORDS_SHEET);
   return regPut_({ url: String(url || ctx_().url || ''), dbId: ss.getId(), rootUrl: root.getUrl(), books: Math.max(0, sh.getLastRow() - 1) });
 }
-/** اسم الرابط من اسم المستخدم: حروف إنكليزية وأرقام بس (مثل it أو projects) */
-function linkName_(u) { return String(u || '').toLowerCase().replace(/[^a-z0-9_-]/g, ''); }
+/** اسم الرابط من جيميل القسم: الجزء قبل @ (مثل itdep674) */
+function linkName_(email) { return String(email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, ''); }
 function admList_() {
   if (!adminEmail_()) REG_().setProperty('ADMIN_EMAIL', myEmail_());
   return regAll_();
@@ -1556,8 +1556,6 @@ function admSave_(email, dept, user, pw) {
   if (!patch.user) throw new Error('اكتبي اسم المستخدم');
   if (pw != null && pw !== '') patch.pw = checkPw_(pw);
   if (!(regGet_(email).pw || patch.pw)) throw new Error('حددي كلمة المرور');
-  if (!/^[A-Za-z0-9_-]+$/.test(patch.user)) throw new Error('اسم المستخدم بالحروف الإنكليزية والأرقام بس (مثل it أو projects)، لأنه يصير برابط القسم');
-  if (regAll_().some(x => x.email !== email && linkName_(x.user) === linkName_(patch.user))) throw new Error('اسم المستخدم «' + patch.user + '» مستعمل لقسم ثاني');
   regPut_(patch, email);
   return regAll_();
 }

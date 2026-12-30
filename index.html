@@ -2696,7 +2696,7 @@ function admShow() {
   $('admCard').style.display = on ? '' : 'none';
   if (on) admLoad();
 }
-function deptLink(d) { const n = String(d.user || '').toLowerCase().replace(/[^a-z0-9_-]/g, ''); return n ? PAGES_URL + '?d=' + encodeURIComponent(n) : ''; }
+function deptLink(d) { const n = String(d.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, ''); return n ? PAGES_URL + '?d=' + encodeURIComponent(n) : ''; }
 async function admLoad() {
   try { ADM = await run('admList'); admRender(); }
   catch (e) { $('admList').innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
@@ -2728,7 +2728,7 @@ async function admAct(a, tr) {
   }
   if (a === 'link') {
     const link = deptLink(d);
-    if (!link) return toast('اكتبي اسم المستخدم بالإنكليزي واضغطي «حفظ» أول — الرابط ينكتب بيه', 5000);
+    if (!link) return toast('القسم ما إله جيميل', 5000);
     try { await navigator.clipboard.writeText(link); toast('✅ تم نسخ رابط القسم'); }
     catch (e) { showMsg('<h3>📋 رابط القسم</h3><input type="text" value="' + esc(link) + '" readonly dir="ltr" onclick="this.select()"><button class="btn b-gray" data-close style="margin-top:12px">إغلاق</button>'); }
     return;
