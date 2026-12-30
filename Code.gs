@@ -1516,7 +1516,7 @@ function shareWithAdmin_(folder) {
 function deptUrl_(code) {
   code = String(code || '');
   const low = code.toLowerCase();
-  // الرابط ينكتب باسم جيميل القسم (قبل @) — ثابت ما يتغير (مثل ?d=itdep674)
+  // الرابط ينكتب بالكلمة الأولى من جيميل القسم (حروف بس، بدون أرقام) — مثل itdep674 ← ?d=itdep
   const e = low ? regAll_().find(x => linkName_(x.email) === low) : null;
   if (!e || !e.url) throw new Error('رابط القسم غير صحيح — اطلبي الرابط من الأدمن');
   return e.url;
@@ -1530,8 +1530,8 @@ function register_(key, url) {
   const sh = ss.getSheetByName(RECORDS_SHEET);
   return regPut_({ url: String(url || ctx_().url || ''), dbId: ss.getId(), rootUrl: root.getUrl(), books: Math.max(0, sh.getLastRow() - 1) });
 }
-/** اسم الرابط من جيميل القسم: الجزء قبل @ (مثل itdep674) */
-function linkName_(email) { return String(email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, ''); }
+/** اسم الرابط من جيميل القسم: الكلمة الأولى بس، حروف بدون أرقام (itdep674 ← itdep، projects2027 ← projects) */
+function linkName_(email) { const m = String(email || '').split('@')[0].toLowerCase().match(/^[a-z]+/); return m ? m[0] : ''; }
 function admList_() {
   if (!adminEmail_()) REG_().setProperty('ADMIN_EMAIL', myEmail_());
   return regAll_();
@@ -1546,6 +1546,14 @@ function admAdd_(url) {
   let d = null; try { d = JSON.parse(r.getContentText()); } catch (e) {}
   if (!d) throw new Error('القسم ما رد — تأكدي إن النشر Who has access: Anyone، وإن جيميل القسم Editor على مشروع github_archive');
   if (!d.ok) throw new Error(d.error || 'تعذّر تسجيل القسم');
+  // رابط القسم = الكلمة الأولى من جيميله، فما يصير قسمين بنفس الكلمة
+  const added = d.result || {}, word = linkName_(added.email);
+  const clash = regAll_().find(x => x.email !== added.email && linkName_(x.email) === word);
+  if (!word || clash) {
+    REG_().deleteProperty('D_' + added.email);
+    throw new Error(!word ? 'جيميل القسم لازم يبدي بحروف إنكليزية' :
+      'رابط هذا القسم راح يصير ?d=' + word + ' وهو نفس رابط القسم ' + (clash.dept || clash.email) + '. سوي جيميل يبدي بكلمة ثانية.');
+  }
   return regAll_();
 }
 /** حفظ اسم القسم واسم المستخدم وكلمة المرور */
