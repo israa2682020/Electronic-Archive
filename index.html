@@ -2696,7 +2696,7 @@ function admShow() {
   $('admCard').style.display = on ? '' : 'none';
   if (on) admLoad();
 }
-function deptLink(d) { return PAGES_URL + '?d=' + encodeURIComponent(d.code || ''); }
+function deptLink(d) { const n = String(d.user || '').toLowerCase().replace(/[^a-z0-9_-]/g, ''); return PAGES_URL + '?d=' + encodeURIComponent(n || d.code || ''); }
 async function admLoad() {
   try { ADM = await run('admList'); admRender(); }
   catch (e) { $('admList').innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
