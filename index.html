@@ -445,6 +445,10 @@ window.addEventListener('load', function () {
   .fchip select,.fchip input{color:#6d28d9}
   /* ألوان الفئات تبقى مثل ما هي */
   .chip[data-c="3"]{color:#7c3aed}.chip.sel[data-c="3"],.chips.seg .chip.sel[data-c="3"]{background:#7c3aed;border-color:#7c3aed}
+  .pwwrap{position:relative;display:block}
+  .pwwrap input{padding-left:44px!important}
+  .pweye{position:absolute;left:6px;top:50%;transform:translateY(-50%);border:none;background:none;cursor:pointer;font-size:19px;padding:4px 6px;border-radius:8px}
+  .pweye:hover{background:#ede9fe}
 </style>
 </head>
 <body>
@@ -856,7 +860,18 @@ function busy(on, text) { $('overlay').classList.toggle('show', on); if (text) $
 function openModal(id) { $(id).classList.add('show'); }
 function closeModal(id) { $(id).classList.remove('show'); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function showMsg(html) { $('mMsgBody').innerHTML = html; openModal('mMsg'); }
+function showMsg(html) { $('mMsgBody').innerHTML = html; openModal('mMsg'); addEyes($('mMsgBody')); }
+/** زر 👁️ جنب كل حقل كلمة مرور: يظهرها ويخفيها */
+function addEyes(root) {
+  (root || document).querySelectorAll('input[type=password]:not([data-eye]):not([data-k])').forEach(inp => {
+    inp.dataset.eye = '1';
+    const w = document.createElement('span'); w.className = 'pwwrap';
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pweye'; b.textContent = '👁️'; b.title = 'إظهار / إخفاء كلمة المرور';
+    b.onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; inp.focus(); };
+    w.appendChild(b);
+  });
+}
 
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => {
   if (e.target === m || e.target.hasAttribute('data-close')) m.classList.remove('show');
@@ -2806,6 +2821,7 @@ const BANNER_KEY = 'homeBanner_v3';
 
 /* بدون اقتراحات المتصفح (الكلمات القديمة اللي تنزل جوّا الحقل) */
 document.querySelectorAll('input[type=text],textarea').forEach(el => { el.setAttribute('autocomplete', 'off'); el.setAttribute('autocorrect', 'off'); });
+addEyes(document);
 window.__appReady = true;
 init();
 </script>
